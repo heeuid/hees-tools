@@ -8,6 +8,7 @@
 #   lua/hees/ui.lua               bufferline(탭 클릭/가운데 클릭 닫기/우클릭 메뉴), statuscol(줄 번호 클릭 중단점)
 #   lua/hees/menu.lua             마우스·키보드 겸용 다단계 메뉴
 #   lua/hees/context.lua          우클릭 메뉴 내용 (편집기 / 탐색기 / 버퍼 탭)
+#   lua/hees/git_base.lua         커밋·브랜치·태그와 비교 (kickstart 의 gitsigns 위에서)
 #   lua/hees/nes/                 NES: Claude / Codex / Gemini CLI 로 다음 편집 제안
 #   lua/hees/ai/                  AI 공통: 백엔드·모델, 요청 실행·기록·뷰어, LSP 정보를 곁들인 코드 분석
 #

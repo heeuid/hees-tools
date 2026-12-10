@@ -147,9 +147,13 @@ local function debug_items()
 end
 
 local function git_items(visual)
+  local git_base = require 'hees.git_base'
+  local base = git_base.base()
+  -- Staging goes against the index: off while another base is compared with (see hees.git_base).
+  local can_stage = base == nil
   if visual then
     return {
-      { label = 'Stage selected lines', hint = '<leader>hs', action = '<leader>hs' },
+      { label = 'Stage selected lines', hint = '<leader>hs', action = '<leader>hs', enabled = can_stage },
       { label = 'Reset selected lines', hint = '<leader>hr', action = '<leader>hr' },
     }
   end
@@ -159,13 +163,17 @@ local function git_items(visual)
     { label = 'Next hunk', hint = ']c', action = ']c' },
     { label = 'Previous hunk', hint = '[c', action = '[c' },
     sep,
-    { label = 'Stage hunk', hint = '<leader>hs', action = '<leader>hs' },
+    { label = 'Stage hunk', hint = '<leader>hs', action = '<leader>hs', enabled = can_stage },
     { label = 'Reset hunk', hint = '<leader>hr', action = '<leader>hr' },
-    { label = 'Stage buffer', hint = '<leader>hS', action = '<leader>hS' },
+    { label = 'Stage buffer', hint = '<leader>hS', action = '<leader>hS', enabled = can_stage },
     sep,
     { label = 'Blame line', hint = '<leader>hb', action = '<leader>hb' },
-    { label = 'Diff against index', hint = '<leader>hd', action = '<leader>hd' },
+    { label = base and ('Diff against ' .. base) or 'Diff against index', hint = '<leader>hd', action = '<leader>hd' },
     { label = 'Diff against last commit', hint = '<leader>hD', action = '<leader>hD' },
+    sep,
+    { label = base and ('Compare with… (now ' .. base .. ')') or 'Compare with commit, branch or tag…', hint = '<leader>hB', action = '<leader>hB' },
+    { label = base and ('Changed files against ' .. base) or 'Changed files', hint = '<leader>hF', action = '<leader>hF' },
+    { label = 'Compare with index again', action = function() git_base.set(nil) end, enabled = base ~= nil },
   }
 end
 

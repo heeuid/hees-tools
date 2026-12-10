@@ -3,7 +3,7 @@
 [nvim-lua/kickstart.nvim](https://github.com/nvim-lua/kickstart.nvim)을 그대로 설치하고, kickstart에 없는 기능만 플러그인으로 더합니다.
 
 - kickstart가 가진 기능은 kickstart 것을 씁니다: 탐색기(`kickstart.plugins.neo-tree`), 디버거(`kickstart.plugins.debug`), LSP/검색/git 키.
-- 더하는 것: 우클릭 메뉴, 클릭 가능한 버퍼 탭·거터, AI(Claude / Codex / Gemini: 다음 편집 제안, LSP 정보를 곁들인 코드 분석, 요청 기록 뷰어), Catppuccin Latte 색상 테마.
+- 더하는 것: 우클릭 메뉴, 클릭 가능한 버퍼 탭·거터, 커밋·브랜치·태그와 비교(gitsigns), AI(Claude / Codex / Gemini: 다음 편집 제안, LSP 정보를 곁들인 코드 분석, 요청 기록 뷰어), Catppuccin Latte 색상 테마.
 - LSP는 C/C++, Rust, Python, Lua, Markdown, TOML, JSON, YAML, Bash가 켜집니다(kickstart의 서버 목록을 켜는 방식).
 - 설치가 끝나면 그냥 `nvim`으로 실행합니다. 설정은 Neovim 기본 경로에, 실행 파일은 PATH 맨 앞에 들어갑니다.
 - 기존 설정(예: LazyVim)은 덮어쓰지 않고 `*.bak-<시각>`으로 옮겨 둡니다. 다른 곳에 설치된 Neovim 파일은 건드리지 않습니다.
@@ -134,6 +134,27 @@ kickstart의 `git status`에 나타나지 않습니다.
 - 호출·타입 계층은 Neovim 내장 LSP 기능이라 서버가 지원해야 합니다(지원하지 않으면 메뉴가 흐리게 표시). clangd, rust-analyzer, pyright는 호출 계층을 지원합니다.
 - 실행 중의 호출 스택은 디버거 기능입니다: 디버깅 중 dap-ui의 Stacks 창, 또는 AI 디버그 분석(`<Space>ag`).
 
+### 커밋·브랜치·태그와 비교
+
+kickstart의 gitsigns는 보통 index(아직 stage하지 않은 변경)와 비교합니다. 비교 기준을 다른 커밋·브랜치·태그로 바꾸면
+왼쪽 표시(`+` `~` `_`), `]c`/`[c` 이동, `<Space>hp`/`<Space>hi` 미리 보기, `<Space>hd` diff가 모두 그 기준과의 차이를 보여 줍니다.
+입력하는 대로 바로 바뀌고, 버퍼는 실제 파일 그대로라 LSP·저장은 평소와 같습니다.
+
+- **기준 고르기** (`<Space>hB`, 우클릭 **Git ▸ Compare with commit, branch or tag…**): index, HEAD, 브랜치(최근 순), 태그,
+  최근 커밋 200개 중에서 고릅니다(telescope 목록, 입력하면 걸러짐). 맨 아래 **Other revision…**에서 `HEAD~3`, 해시, `main@{yesterday}`처럼 직접 써도 됩니다.
+  지금 기준에는 `●`가 붙습니다. 없는 이름은 거절하고 기준은 그대로 둡니다.
+- **바뀐 파일 목록** (`<Space>hF`, **Git ▸ Changed files**): 그 기준과 비교해 바뀐 파일을 트리로 보여 주는 gitsigns 창(`:Gitsigns diff <기준>`)을 엽니다.
+  파일을 고르면 기준 쪽과 실제 파일을 나란히 비교하고, 실제 파일 쪽은 편집할 수 있습니다(`g?`로 키 보기). 기준이 index면 HEAD와 비교합니다.
+  탐색기나 빈 버퍼에서 눌러도 지금 폴더가 속한 저장소의 기준을 씁니다.
+- **지금 기준 표시**: 상태 줄의 git 부분에 `vs <기준>`이 붙고, 우클릭 메뉴 항목도 `Diff against <기준>`처럼 바뀝니다.
+- **index로 되돌리기**: 목록의 맨 위 **Index** 또는 **Git ▸ Compare with index again**.
+- 기준은 저장소마다 따로입니다: 고른 저장소의 버퍼에만 적용되고(나중에 여는 파일 포함), 다른 저장소는 각자 고른 기준(없으면 index)과 비교합니다.
+  Neovim을 다시 켜면 index로 돌아갑니다. 기준을 고르지 않은 저장소에서 gitsigns 명령(`:Gitsigns change_base …`)으로 바꾼 것은 그대로 둡니다.
+- 기준이 있을 때 `<Space>hd`의 diff는 그 기준과 비교하고, 기준 쪽은 읽기 전용입니다(index 쪽처럼 고쳐서 `:w`하면 index에 들어가는 일이 없도록).
+- gitsigns가 그 파일에 기준을 끝내 적용하지 못하면(예: 그 사이 지운 브랜치) 한 번 알려 줍니다.
+- 기준이 index가 아닐 때 **stage는 막습니다**(`<Space>hs`, `<Space>hS`, `:Gitsigns stage_hunk` 등, 메뉴는 흐리게): 그때의 변경은 그 기준과의 차이라서 index에 그대로 넣으면
+  엉뚱한 줄이 들어갈 수 있습니다. **reset**(`<Space>hr`)은 됩니다: 그 부분을 기준의 내용으로 되돌립니다.
+
 ### 출력 기록
 
 스크립트가 화면에 낸 모든 출력은 `logs/<시각>-<스크립트>.log`에도 남습니다(`install`이 부른 다른 스크립트 출력도 같은 파일에).
@@ -197,7 +218,7 @@ kickstart의 `git status`에 나타나지 않습니다.
   LSP            ▸               Inlay hints      Toggle REPL
   Debug          ▸               Restart LSP
   AI             ▸               LSP health
-  Git            ▸
+  Git            ▸   (Compare with commit, branch or tag…, Changed files, …)
   Search         ▸
   ─────────
   Window         ▸
@@ -372,6 +393,8 @@ kickstart 키와 Neovim 기본 키는 바꾸지 않습니다. 이 설정이 새�
 | `<Space>m`, `Shift+F10` | 노멀/비주얼 | 컨텍스트 메뉴 |
 | 마우스 옆 버튼 (뒤로/앞으로) | 노멀 | 이동 기록 뒤로 `<C-o>` / 앞으로 `<C-i>` |
 | `<Space>o` | 노멀 | 코드 구조(outline) 사이드바 열기·닫기 |
+| `<Space>hB` | 노멀 | git 비교 기준 고르기: 커밋·브랜치·태그 (위 절) |
+| `<Space>hF` | 노멀 | 그 기준과 비교해 바뀐 파일 목록 |
 | `<Space>a…` | 노멀/비주얼 | AI: 다음 편집, 코드·디버그 분석, 후속 질문(`af`, `aF`), 작업별 백엔드/모델, 요청 기록 (위 표) |
 | `a` | AI 답 창 안 | 그 대화에 후속 질문 |
 
@@ -380,7 +403,7 @@ kickstart의 키는 그대로입니다: 탐색기 `\`, 디버그 `F5` `F1` `F2` 
 ## 테스트
 
 ```powershell
-nvim --headless -c "luafile tests/smoke.lua"      # 메뉴, 탐색기, NES, AI 실행·기록·뷰어, LSP 정보 수집, 분석 (실제 AI 호출 없음)
+nvim --headless -c "luafile tests/smoke.lua"      # 메뉴, 탐색기, NES, AI 실행·기록·뷰어, LSP 정보 수집, 분석, git 비교 기준 (실제 AI 호출 없음)
 nvim --headless -c "luafile tests/nes-live.lua"   # 실제 CLI로 다음 편집과 분석을 한 번씩 (HEES_LIVE_BACKENDS=claude,codex 로 고르기)
 ```
 
@@ -396,7 +419,7 @@ kickstart.nvim/
 ├─ bin/nvk.cmd  bin/nvk           (선택) -AppName 으로 나란히 설치했을 때의 실행기
 ├─ overlay/                       kickstart 설정에 복사되는 플러그인
 │  ├─ plugin/hees.lua             진입점 (init.lua 다음에 자동 로드)
-│  └─ lua/hees/ (colors, ui, window_picker, explorer, outline, menu, context, util, nes/, ai/)
+│  └─ lua/hees/ (colors, ui, window_picker, explorer, outline, git_base, menu, context, util, nes/, ai/)
 ├─ logs/                          (git 제외) 스크립트 출력 기록
 ├─ tools/
 │  ├─ patch-kickstart.lua         kickstart 자체 기능 켜기 (두 OS 공통, nvim -l 로 실행)

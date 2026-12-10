@@ -21,7 +21,7 @@ end
 
 local function run()
   -- [[ Loading and keymaps ]]
-  for _, mod in ipairs { 'hees.colors', 'hees.ui', 'hees.nes', 'hees.ai', 'hees.ai.analyze', 'hees.ai.viewer', 'hees.context', 'hees.menu', 'catppuccin', 'bufferline', 'statuscol', 'neo-tree', 'dap', 'window-picker', 'aerial', 'hees.outline' } do
+  for _, mod in ipairs { 'hees.colors', 'hees.ui', 'hees.nes', 'hees.ai', 'hees.ai.analyze', 'hees.ai.viewer', 'hees.context', 'hees.menu', 'catppuccin', 'bufferline', 'statuscol', 'neo-tree', 'dap', 'window-picker', 'aerial', 'hees.outline', 'hees.git_base' } do
     check('module loaded: ' .. mod, package.loaded[mod] ~= nil)
   end
   local function has_map(mode, lhs) return vim.fn.maparg(lhs, mode) ~= '' end
@@ -598,6 +598,137 @@ local function run()
     local fprompt = fctx and ai_debug.build_prompt(fctx, 'why is y 42?') or ''
     check('debug (fake session): prompt has question, stack, variables, source', fprompt:find('why is y 42?', 1, true) and fprompt:find('## Call stack', 1, true) and fprompt:find('## Variables — Locals', 1, true) and fprompt:find('>3|', 1, true), fprompt)
     check('debug: not stopped is reported', select(2, ai_debug.collect(nil)) ~= nil)
+  end
+
+  -- [[ Compare with a commit, branch or tag (hees.git_base on gitsigns) ]]
+  if vim.fn.executable 'git' == 1 then
+    local gs = require 'gitsigns'
+    local git_base = require 'hees.git_base'
+    check('git base: <leader>hB and <leader>hF mapped', has_map('n', '<Space>hB') and has_map('n', '<Space>hF'))
+    local repo = vim.fs.normalize(vim.fn.tempname())
+    vim.fn.mkdir(repo, 'p')
+    local function g(...)
+      local out = vim.system(vim.list_extend({ 'git', '-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false' }, { ... }), { text = true }):wait()
+      return out.code == 0, vim.trim(out.stdout or '') .. vim.trim(out.stderr or '')
+    end
+    local function write(name, lines) vim.fn.writefile(lines, repo .. '/' .. name) end
+    g('init', '-q', '-b', 'main')
+    write('a.txt', { 'one', 'two', 'three', 'four', 'five' })
+    g('add', '.')
+    g('commit', '-q', '-m', 'first')
+    g('tag', 'v1')
+    g('switch', '-q', '-c', 'feature')
+    write('a.txt', { 'one', 'TWO', 'three', 'four', 'five' })
+    write('b.txt', { 'new file' })
+    g('add', '.')
+    g('commit', '-q', '-m', 'second')
+    vim.cmd.edit(vim.fn.fnameescape(repo .. '/a.txt'))
+    local abuf = vim.api.nvim_get_current_buf()
+    vim.api.nvim_buf_set_lines(abuf, 3, 4, false, { 'FOUR' })
+    local function hunks(buf) return #(gs.get_hunks(buf) or {}) end
+    local attached = vim.wait(10000, function() return vim.b[abuf].gitsigns_status_dict ~= nil and hunks(abuf) == 1 end, 50)
+    check('git base: by default the unsaved edit only (against the index)', attached, hunks(abuf))
+    local labels = function()
+      local git = vim.tbl_filter(function(it) return it.label == 'Git' end, ctx._buffer_items(false))[1]
+      local out = {}
+      for _, it in ipairs(type(git.items) == 'function' and git.items() or git.items) do
+        if it.label then out[it.label] = it.enabled == nil or it.enabled == true or (type(it.enabled) == 'function' and it.enabled()) end
+      end
+      return out
+    end
+    local l = labels()
+    check('git base: menu offers Compare with…, Changed files; index again off', l['Compare with commit, branch or tag…'] and l['Changed files'] and l['Compare with index again'] == false and l['Diff against index'], vim.inspect(l))
+    local names = vim.tbl_map(function(c) return c.label end, git_base.choices(repo))
+    local joined = table.concat(names, '\n')
+    check('git base: choices list index, HEAD, branches, tags, commits, a typed one', joined:find('● Index', 1, true) and joined:find('branch  main', 1, true) and joined:find('branch  feature', 1, true) and joined:find('tag     v1', 1, true) and joined:find('commit  ', 1, true) and joined:find('Other revision', 1, true), joined)
+    check('git base: an unknown revision is refused, nothing changed', not git_base.set('no-such-branch', repo) and git_base.base(abuf) == nil)
+    check('git base: v1 set', git_base.set('v1', repo))
+    check('git base: v1 -> the committed change and the edit (live)', vim.wait(10000, function() return hunks(abuf) == 2 end, 50), hunks(abuf))
+    vim.api.nvim_buf_set_lines(abuf, -1, -1, false, { 'six' })
+    check('git base: an edit after it is followed', vim.wait(10000, function() return hunks(abuf) == 3 end, 50), hunks(abuf))
+    vim.api.nvim_buf_set_lines(abuf, 5, 6, false, {})
+    vim.wait(10000, function() return hunks(abuf) == 2 end, 50)
+    local sl = require('mini.statusline').section_git { trunc_width = 0 }
+    check('git base: the statusline says what it is compared with', sl:find('vs v1', 1, true) ~= nil, sl)
+    l = labels()
+    check('git base: menu names the base, staging off, index again on', l['Diff against v1'] and l['Compare with… (now v1)'] and l['Changed files against v1'] and l['Stage hunk'] == false and l['Compare with index again'], vim.inspect(l))
+    vim.api.nvim_win_set_cursor(0, { 4, 0 }) -- on the edit: a hunk against v1 too
+    gs.stage_hunk()
+    vim.wait(1500)
+    vim.cmd 'Gitsigns stage_hunk'
+    vim.wait(1500)
+    local _, cached = g('diff', '--cached', '--name-only')
+    check('git base: staging refused while compared with v1 (also :Gitsigns stage_hunk)', cached == '', cached)
+    local before = #vim.api.nvim_list_wins()
+    gs.diffthis()
+    local left
+    vim.wait(10000, function()
+      for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+        local b = vim.api.nvim_win_get_buf(w)
+        if vim.api.nvim_buf_get_name(b):match '^gitsigns://' then left = b end
+      end
+      return left ~= nil
+    end, 50)
+    check('git base: <leader>hd diffs with v1, its side not writable (no :w into the index)', left and vim.api.nvim_buf_get_name(left):find('v1', 1, true) and vim.bo[left].buftype ~= 'acwrite', left and (vim.api.nvim_buf_get_name(left) .. ' ' .. vim.bo[left].buftype))
+    vim.wait(800)
+    check('git base: the diff side keeps no base of its own', not left or vim.b[left].hees_git_base == nil)
+    if left then pcall(vim.api.nvim_buf_delete, left, { force = true }) end
+    vim.cmd.buffer(abuf)
+    vim.cmd 'only'
+    vim.cmd 'diffoff!'
+    check('git base: windows back as they were', #vim.api.nvim_list_wins() <= before)
+    vim.cmd.edit(vim.fn.fnameescape(repo .. '/b.txt'))
+    local bbuf = vim.api.nvim_get_current_buf()
+    check('git base: a file opened later in the repo gets the base (new since v1: all added)', vim.wait(10000, function() return vim.b[bbuf].hees_git_base == 'v1' and hunks(bbuf) == 1 end, 50), vim.inspect { vim.b[bbuf].hees_git_base, gs.get_hunks(bbuf) })
+    -- Another repository keeps comparing with its index.
+    local other = vim.fs.normalize(vim.fn.tempname())
+    vim.fn.mkdir(other, 'p')
+    vim.system({ 'git', 'init', '-q', '-b', 'main', other }):wait()
+    vim.fn.writefile({ 'c' }, other .. '/c.txt')
+    vim.system({ 'git', '-C', other, 'add', 'c.txt' }):wait()
+    vim.system({ 'git', '-C', other, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'c' }):wait()
+    vim.cmd.edit(vim.fn.fnameescape(other .. '/c.txt'))
+    local cbuf = vim.api.nvim_get_current_buf()
+    vim.wait(10000, function() return vim.b[cbuf].gitsigns_status_dict ~= nil end, 50)
+    vim.wait(1500)
+    local crev = require('gitsigns.cache').cache[cbuf]
+    check('git base: a buffer of another repository is not given it', git_base.base(cbuf) == nil and crev and crev.git_obj.revision == nil, crev and crev.git_obj.revision)
+    vim.cmd 'Gitsigns change_base HEAD~0'
+    vim.wait(3000, function() return crev.git_obj.revision == 'HEAD~0' end, 50)
+    -- (An edit: gitsigns updates, which is when a base gets looked at.)
+    vim.api.nvim_buf_set_lines(cbuf, -1, -1, false, { 'more' })
+    vim.wait(10000, function() return hunks(cbuf) == 1 end, 50)
+    check("git base: gitsigns' own :Gitsigns change_base stays where none is set", not vim.wait(1500, function() return crev.git_obj.revision ~= 'HEAD~0' end, 50) and hunks(cbuf) == 1, crev.git_obj.revision)
+    vim.api.nvim_buf_set_lines(cbuf, 1, 2, false, {})
+    vim.cmd 'Gitsigns change_base'
+    check('git base: a base set in this one keeps the first repository\'s', git_base.set('HEAD', other) and git_base.base(cbuf) == 'HEAD' and git_base.base(abuf) == 'v1')
+    check('git base: and back to the index here, the first still v1', git_base.set(nil, other) and git_base.base(cbuf) == nil and git_base.base(abuf) == 'v1')
+    vim.cmd.enew()
+    check('git base: a buffer gitsigns is not on compares with nothing set', git_base.base(0) == nil)
+    vim.cmd 'bwipeout!'
+    -- ~1 is HEAD~1, as gitsigns spells it.
+    vim.cmd.buffer(abuf)
+    check('git base: ~1 is HEAD~1', git_base.set('~1') and git_base.base(abuf) == 'HEAD~1')
+    check('git base: gitsigns has it', vim.wait(10000, function() return require('gitsigns.cache').cache[abuf].git_obj.revision == 'HEAD~1' end, 50), require('gitsigns.cache').cache[abuf].git_obj.revision)
+    -- The changed files against it: gitsigns' panel.
+    local tabs = #vim.api.nvim_list_tabpages()
+    local wins = #vim.api.nvim_tabpage_list_wins(0)
+    git_base.files()
+    check('git base: changed files open in a panel', vim.wait(10000, function() return #vim.api.nvim_list_tabpages() > tabs or #vim.api.nvim_tabpage_list_wins(0) > wins end, 50))
+    if #vim.api.nvim_list_tabpages() > tabs then vim.cmd 'tabclose' end
+    vim.cmd.buffer(abuf)
+    vim.cmd 'only'
+    -- Back to the index.
+    check('git base: back to the index', git_base.set(nil) and git_base.base(abuf) == nil)
+    check('git base: index again -> the edit only', vim.wait(10000, function() return hunks(abuf) == 1 and hunks(bbuf) == 0 end, 50), hunks(abuf) .. '/' .. hunks(bbuf))
+    vim.api.nvim_win_set_cursor(0, { 4, 0 })
+    gs.stage_hunk()
+    check('git base: staging works again', vim.wait(5000, function() return select(2, g('diff', '--cached', '--name-only')) == 'a.txt' end, 50), select(2, g('diff', '--cached', '--name-only')))
+    for _, b in ipairs { abuf, bbuf, cbuf } do
+      pcall(vim.api.nvim_buf_delete, b, { force = true })
+    end
+  else
+    io.stdout:write 'skip  git base: no git\n'
   end
 
   -- [[ Backends ]]
