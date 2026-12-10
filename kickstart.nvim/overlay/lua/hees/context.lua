@@ -54,6 +54,7 @@ local function lsp_items(visual)
     { label = 'Code action', hint = 'gra', action = 'gra', enabled = lsp_supports 'textDocument/codeAction' },
     { label = 'Format buffer', hint = '<leader>f', action = '<leader>f' },
     { label = 'Hover documentation', hint = 'K', action = 'K', enabled = lsp_supports 'textDocument/hover' },
+    { label = 'Peek definition', hint = 'grp', action = 'grp', enabled = lsp_supports 'textDocument/definition' },
     { label = 'Signature help', action = vim.lsp.buf.signature_help, enabled = lsp_supports 'textDocument/signatureHelp' },
     sep,
     {

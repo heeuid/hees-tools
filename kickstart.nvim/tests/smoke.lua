@@ -21,7 +21,7 @@ end
 
 local function run()
   -- [[ Loading and keymaps ]]
-  for _, mod in ipairs { 'hees.colors', 'hees.ui', 'hees.nes', 'hees.ai', 'hees.ai.analyze', 'hees.ai.viewer', 'hees.context', 'hees.menu', 'catppuccin', 'bufferline', 'statuscol', 'neo-tree', 'dap', 'window-picker', 'aerial', 'hees.outline', 'hees.git_base' } do
+  for _, mod in ipairs { 'hees.colors', 'hees.ui', 'hees.nes', 'hees.ai', 'hees.ai.analyze', 'hees.ai.viewer', 'hees.context', 'hees.menu', 'catppuccin', 'bufferline', 'statuscol', 'neo-tree', 'dap', 'window-picker', 'aerial', 'hees.outline', 'hees.git_base', 'hees.peek' } do
     check('module loaded: ' .. mod, package.loaded[mod] ~= nil)
   end
   local function has_map(mode, lhs) return vim.fn.maparg(lhs, mode) ~= '' end
@@ -383,6 +383,54 @@ local function run()
   check('lsp context: definition of the symbol under the cursor', lctx.definition and lctx.definition.line == 4, vim.inspect(lctx.definition))
   check('lsp context: hover text', #lctx.hover > 0, vim.inspect(lctx.hover))
   check('lsp context: document outline', #lctx.outline >= 2, vim.inspect(lctx.outline))
+
+  -- [[ Hover and peek definition ]]
+  local peek = require 'hees.peek'
+  vim.wait(1000, function() return vim.fn.maparg('K', 'n', false, true).callback == peek.hover end)
+  check('peek: K in a buffer with a server is the bordered hover, grp is mapped', vim.fn.maparg('K', 'n', false, true).callback == peek.hover and vim.fn.maparg('grp', 'n') ~= '')
+  do
+    local f1, l1 = peek.definition_range(lbuf, 3, 15) -- `add` in `local function add`
+    local f2, l2 = peek.definition_range(lbuf, 7, 11) -- `total` in `function M.total`
+    local f3, l3 = peek.definition_range(lbuf, 0, 6) -- `M` in `local M = {}`
+    local f4, l4 = peek.definition_range(lbuf, 8, 8) -- `sum`: the first statement of M.total's body
+    check('peek: a definition spans the whole function, with the doc comment above it', f1 == 2 and l1 == 5 and f2 == 7 and l2 == 13 and f3 == 0 and l3 == 0, vim.inspect { f1, l1, f2, l2, f3, l3 })
+    check('peek: the first statement of a body is itself, not the whole body', f4 == 8 and l4 == 8, vim.inspect { f4, l4 })
+  end
+  local code_before = vim.api.nvim_get_current_win()
+  vim.api.nvim_win_set_cursor(0, { 11, 12 }) -- on `add` inside M.total
+  peek.peek()
+  vim.wait(10000, function() return vim.b[vim.api.nvim_get_current_buf()].hees_peek ~= nil end, 50)
+  local pbuf, pwin = vim.api.nvim_get_current_buf(), vim.api.nvim_get_current_win()
+  local plines = vim.api.nvim_buf_get_lines(pbuf, 0, -1, false)
+  local pcfg = vim.api.nvim_win_get_config(pwin)
+  check('peek: grp opens the code of the definition in a float and focuses it', vim.b[pbuf].hees_peek ~= nil and pcfg.relative ~= '' and plines[1] == '--- Sum of two numbers.' and plines[2] == 'local function add(a, b)' and #plines == 4, vim.inspect(plines))
+  check('peek: the cursor is on the definition line, folds by syntax', vim.api.nvim_win_get_cursor(pwin)[1] == 2 and vim.wo[pwin].foldmethod == 'expr' and vim.wo[pwin].foldcolumn == '1', vim.inspect { vim.api.nvim_win_get_cursor(pwin), vim.wo[pwin].foldmethod })
+  check('peek: no language server attaches to the peek buffer', #vim.lsp.get_clients { bufnr = pbuf } == 0 and vim.bo[pbuf].filetype == '')
+  feed '<CR>'
+  check('peek: <CR> closes it and goes to the definition line', not vim.api.nvim_win_is_valid(pwin) and vim.api.nvim_get_current_win() == code_before and vim.api.nvim_win_get_cursor(0)[1] == 4, vim.inspect(vim.api.nvim_win_get_cursor(0)))
+  vim.api.nvim_win_set_cursor(0, { 11, 12 })
+  peek.peek()
+  vim.wait(10000, function() return vim.b[vim.api.nvim_get_current_buf()].hees_peek ~= nil end, 50)
+  pwin = vim.api.nvim_get_current_win()
+  feed 'q'
+  check('peek: q closes it and returns to the code', not vim.api.nvim_win_is_valid(pwin) and vim.api.nvim_get_current_win() == code_before)
+  peek.peek()
+  vim.wait(10000, function() return vim.b[vim.api.nvim_get_current_buf()].hees_peek ~= nil end, 50)
+  pwin = vim.api.nvim_get_current_win()
+  vim.api.nvim_set_current_win(code_before)
+  vim.wait(500, function() return not vim.api.nvim_win_is_valid(pwin) end)
+  check('peek: leaving the window closes it', not vim.api.nvim_win_is_valid(pwin))
+  peek.hover()
+  local hwin
+  vim.wait(5000, function()
+    for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+      if vim.w[w]['textDocument/hover'] then hwin = w end
+    end
+    return hwin ~= nil
+  end, 50)
+  local hcfg = hwin and vim.api.nvim_win_get_config(hwin)
+  check('peek: K hover has a border and a height limit', hcfg ~= nil and hcfg.border ~= nil and hcfg.border[1] ~= '' and hcfg.height <= math.max(8, math.floor((vim.o.lines - vim.o.cmdheight) * 0.5)), vim.inspect(hcfg and { hcfg.border, hcfg.height }))
+  if hwin then pcall(vim.api.nvim_win_close, hwin, true) end
 
   -- [[ Workspace root never the home folder ]]
   check('lsp root: lua_ls has the home guard', type(vim.lsp.config.lua_ls.root_dir) == 'function')

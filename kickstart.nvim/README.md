@@ -129,6 +129,13 @@ kickstart의 `git status`에 나타나지 않습니다.
   [aerial.nvim](https://github.com/stevearc/aerial.nvim)으로 지금 파일의 클래스·메서드·함수·필드·변수·상수를 오른쪽 창에 트리로 보여 줍니다.
   커서를 따라 지금 있는 위치가 강조되고, `Enter`나 더블클릭으로 그 코드로 이동합니다. LSP가 없으면 treesitter로 읽습니다.
   kickstart의 `gO`(telescope로 한 번 띄우는 심볼 목록)는 그대로입니다.
+- **정의 미리보기** (`grp`, 우클릭 **LSP ▸ Peek definition**, VS Code의 Peek Definition): 커서 위 이름이 정의된 코드를
+  떠 있는 창에 그대로 보여 줍니다. 함수·테이블·클래스 전체(끝은 treesitter로 찾고, 바로 위 문서 주석도 함께)가 원본처럼 색칠되어 나오고,
+  스크롤과 접기(`za` `zc` `zo`, 왼쪽 접기 칸 클릭)가 됩니다. `Enter`나 더블클릭은 그 줄로 이동, `q`·`Esc`·다른 창으로 가면 닫힙니다.
+  hover(`K`)는 서버가 정하는 요약이라 함수 본문이나 필드의 내용까지는 나오지 않습니다(lua_ls는 테이블에 `open: function`처럼
+  이름만 보여 줍니다). 그 내용은 `grp`로 봅니다. 서버가 아직 작업 공간을 읽는 중(lua_ls는 처음 1분 남짓)이면 정의를 못 찾았다고 알립니다.
+- **hover 창** (`K`): 동작은 그대로이고 창에 테두리를 두고 폭은 화면의 60%, 높이는 절반까지만 씁니다. 길면 `K`를 한 번 더 눌러 창 안으로 들어가 스크롤합니다
+  (Neovim 기본 동작). 서버가 없는 버퍼의 `K`는 원래대로(`keywordprg`)입니다.
 - **호출 계층** (우클릭 **LSP ▸ Structure ▸ Call hierarchy ▸**): Incoming(이 함수를 부르는 곳) / Outgoing(이 함수가 부르는 것). 결과는 quickfix 목록.
 - **타입 계층** (**LSP ▸ Structure ▸ Type hierarchy ▸**): Supertypes / Subtypes.
 - 호출·타입 계층은 Neovim 내장 LSP 기능이라 서버가 지원해야 합니다(지원하지 않으면 메뉴가 흐리게 표시). clangd, rust-analyzer, pyright는 호출 계층을 지원합니다.
@@ -400,12 +407,14 @@ kickstart 키와 Neovim 기본 키는 바꾸지 않습니다. 이 설정이 새�
 | `<Space>m`, `Shift+F10` | 노멀/비주얼 | 컨텍스트 메뉴 |
 | 마우스 옆 버튼 (뒤로/앞으로) | 노멀 | 이동 기록 뒤로 `<C-o>` / 앞으로 `<C-i>` |
 | `<Space>o` | 노멀 | 코드 구조(outline) 사이드바 열기·닫기 |
+| `grp` | 노멀 | 정의 미리보기: 정의된 코드를 떠 있는 창에(스크롤·접기, `Enter` 이동) |
 | `<Space>hB` | 노멀 | git 비교 기준 고르기: 커밋·브랜치·태그 (위 절) |
 | `<Space>hF` | 노멀 | 그 기준과 비교해 바뀐 파일 목록 |
 | `<Space>hv` | 노멀 | 버퍼 안에서 바뀐 곳 보기/숨기기: 지워진 줄, 바뀐 줄·단어 |
 | `<Space>a…` | 노멀/비주얼 | AI: 다음 편집, 코드·디버그 분석, 후속 질문(`af`, `aF`), 작업별 백엔드/모델, 요청 기록 (위 표) |
 | `a` | AI 답 창 안 | 그 대화에 후속 질문 |
 
+`K`(hover)는 같은 동작에 창 모양(테두리, 크기 제한)만 바꿉니다.
 kickstart의 키는 그대로입니다: 탐색기 `\`, 디버그 `F5` `F1` `F2` `F3` `F7` `<Space>b` `<Space>B`, LSP `grd` `grr` `gri` `grt` `grD` `grn` `gra` `gO` `gW`, 검색 `<Space>s…`, git `<Space>h…`.
 
 ## 테스트
