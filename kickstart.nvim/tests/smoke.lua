@@ -648,6 +648,31 @@ local function run()
     check('git base: an edit after it is followed', vim.wait(10000, function() return hunks(abuf) == 3 end, 50), hunks(abuf))
     vim.api.nvim_buf_set_lines(abuf, 5, 6, false, {})
     vim.wait(10000, function() return hunks(abuf) == 2 end, 50)
+    -- <leader>hv: the changes shown in the buffer itself (deleted lines, tint, words), all together.
+    local gconf = require('gitsigns.config').config
+    -- (Counted in gitsigns' own namespaces: its deleted lines and its line tint.)
+    local function marks(buf, what)
+      local n = 0
+      for name, ns in pairs(vim.api.nvim_get_namespaces()) do
+        if name:match(what == 'virt_lines' and '^gitsigns_removed_win_' or '^gitsigns') then
+          for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
+            if m[4][what] then n = n + 1 end
+          end
+        end
+      end
+      return n
+    end
+    local function virt_lines(buf) return marks(buf, 'virt_lines') end
+    local function tinted(buf) return marks(buf, 'line_hl_group') end
+    check('git view: <leader>hv mapped, off at first, menu says Show', has_map('n', '<Space>hv') and not git_base.view_on() and labels()['Show changes in buffer'] ~= nil)
+    check('git view: on -> deleted lines, tint and words all on', git_base.toggle_view() and gconf.show_deleted and gconf.linehl and gconf.word_diff and git_base.view_on())
+    check('git view: the old lines are drawn in the buffer (against v1), no edit needed', vim.wait(10000, function() return virt_lines(abuf) > 0 end, 50), virt_lines(abuf))
+    check('git view: the changed lines are tinted', vim.wait(10000, function() return tinted(abuf) > 0 end, 50), tinted(abuf))
+    check('git view: menu says Hide', labels()['Hide changes in buffer'] ~= nil)
+    gs.toggle_word_diff(false)
+    check('git view: one of them off -> the key turns all on (not off)', git_base.toggle_view() and gconf.word_diff and git_base.view_on())
+    check('git view: off -> all three off', not git_base.toggle_view() and not gconf.show_deleted and not gconf.linehl and not gconf.word_diff)
+    check('git view: the old lines and the tint are gone', vim.wait(10000, function() return virt_lines(abuf) == 0 and tinted(abuf) == 0 end, 50), virt_lines(abuf) .. '/' .. tinted(abuf))
     local sl = require('mini.statusline').section_git { trunc_width = 0 }
     check('git base: the statusline says what it is compared with', sl:find('vs v1', 1, true) ~= nil, sl)
     l = labels()
@@ -724,6 +749,43 @@ local function run()
     vim.api.nvim_win_set_cursor(0, { 4, 0 })
     gs.stage_hunk()
     check('git base: staging works again', vim.wait(5000, function() return select(2, g('diff', '--cached', '--name-only')) == 'a.txt' end, 50), select(2, g('diff', '--cached', '--name-only')))
+    -- The explorer marks what changed against the base too (neo-tree's git_base), in trees open
+    -- now and opened later.
+    do
+      local ngit, nt_utils, manager = require 'neo-tree.git', require 'neo-tree.utils', require 'neo-tree.sources.manager'
+      local b_path = nt_utils.normalize_path(repo .. '/b.txt')
+      local function from_base(state)
+        local c, from = ngit.find_existing_status_code(b_path, state.git_base_by_worktree)
+        return c ~= nil and from == true
+      end
+      local nt_root = ngit.find_worktree_info(repo)
+      local function tree_in_new_tab()
+        vim.cmd 'tabnew'
+        vim.cmd.tcd(vim.fn.fnameescape(repo))
+        vim.cmd 'Neotree show'
+        local st = manager.get_state 'filesystem'
+        vim.wait(5000, function() return st.tree ~= nil and not st.dirty end, 50)
+        return st
+      end
+      local st = tree_in_new_tab()
+      check('git base: an explorer has no base while none is set', (st.git_base_by_worktree or {})[nt_root] == nil, vim.inspect(st.git_base_by_worktree))
+      local st2 = tree_in_new_tab()
+      git_base.set('v1', repo)
+      check('git base: explorer marks b.txt, added since v1', vim.wait(10000, function() return from_base(st2) end, 50), vim.inspect(st2.git_base_by_worktree))
+      check('git base: the explorer in another tab is scanned again too, not left for later', st ~= st2 and st.git_base_by_worktree[nt_root] == 'v1' and st.dirty ~= true, vim.inspect { st.git_base_by_worktree, st.dirty })
+      local st3 = tree_in_new_tab()
+      check('git base: an explorer opened later shows it too', st3 ~= st2 and st3.git_base_by_worktree[nt_root] == 'v1' and vim.wait(10000, function() return from_base(st3) end, 50), vim.inspect(st3.git_base_by_worktree))
+      vim.cmd 'tabclose'
+      git_base.set(nil, repo)
+      check('git base: back to the index, the explorers have no base, the mark is gone', st.git_base_by_worktree[nt_root] == nil and st2.git_base_by_worktree[nt_root] == nil and vim.wait(10000, function() return not from_base(st2) end, 50))
+      -- A base set with neo-tree's own command (none set here) is left alone.
+      st2.git_base_by_worktree[nt_root] = 'HEAD'
+      git_base.set(nil, repo)
+      check("git base: neo-tree's own git_base stays where none is set here", st2.git_base_by_worktree[nt_root] == 'HEAD')
+      st2.git_base_by_worktree[nt_root] = nil
+      vim.cmd 'tabclose'
+      vim.cmd 'tabclose'
+    end
     for _, b in ipairs { abuf, bbuf, cbuf } do
       pcall(vim.api.nvim_buf_delete, b, { force = true })
     end

@@ -160,6 +160,7 @@ local function git_items(visual)
   return {
     { label = 'Preview hunk', hint = '<leader>hp', action = '<leader>hp' },
     { label = 'Preview hunk inline', hint = '<leader>hi', action = '<leader>hi' },
+    { label = git_base.view_on() and 'Hide changes in buffer' or 'Show changes in buffer', hint = '<leader>hv', action = '<leader>hv' },
     { label = 'Next hunk', hint = ']c', action = ']c' },
     { label = 'Previous hunk', hint = '[c', action = '[c' },
     sep,

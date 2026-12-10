@@ -138,6 +138,75 @@ local function apply(root)
   vim.cmd.redrawstatus { bang = true }
 end
 
+-- The explorer (neo-tree) marks files changed against a revision too (its `:Neotree
+-- git_base=<rev>`: what changed since it, besides the working tree's own changes), each of its
+-- trees keeping a base per repository as neo-tree spells the root. Given the base set here when it
+-- is set, and to trees opened later (STATE_CREATED comes before a tree's first scan).
+
+-- (Asked of git once per root: a tree is made often, e.g. by the right-click menu.)
+local tree_roots = {} ---@type table<string, string|false>
+
+--- neo-tree's spelling of `root`, or nil (neo-tree not there, or not a repository to it).
+---@param root string
+---@return string?
+local function tree_root(root)
+  local known = tree_roots[root]
+  if known ~= nil then return known or nil end
+  local ok, ngit = pcall(require, 'neo-tree.git')
+  if not ok or type(ngit.find_worktree_info) ~= 'function' then return nil end
+  local ok_root, nt_root = pcall(ngit.find_worktree_info, root)
+  local spelled = ok_root and type(nt_root) == 'string' and nt_root or nil
+  tree_roots[root] = spelled or false
+  return spelled
+end
+
+-- The sources whose trees show git marks.
+local GIT_SOURCES = { filesystem = true, buffers = true, git_status = true }
+
+--- Give a neo-tree state the bases set here.
+---@param state table
+local function give_tree(state)
+  for root, rev in pairs(bases) do
+    local nt_root = tree_root(root)
+    if nt_root then
+      state.git_base_by_worktree = state.git_base_by_worktree or {}
+      state.git_base_by_worktree[nt_root] = rev
+    end
+  end
+end
+
+--- Tell the trees `root`'s base is now `rev` (nil: the index, neo-tree's own default; `was` is
+--- the base this module had set, and a tree with another one, set with `:Neotree git_base=`,
+--- keeps it). Trees in a window, in any tab, are scanned again at once (as neo-tree does when the
+--- directory changes); the others when next shown. Nothing to do while neo-tree has no trees.
+---@param root string
+---@param rev string?
+---@param was string?
+local function tell_tree(root, rev, was)
+  local manager = package.loaded['neo-tree.sources.manager']
+  if type(manager) ~= 'table' or type(manager._for_each_state) ~= 'function' then return end
+  local states = {}
+  pcall(manager._for_each_state, nil, function(state)
+    if GIT_SOURCES[state.name] then table.insert(states, state) end
+  end)
+  if #states == 0 then return end
+  local nt_root = tree_root(root)
+  if not nt_root then return end
+  local ok_r, renderer = pcall(require, 'neo-tree.ui.renderer')
+  for _, state in ipairs(states) do
+    local map = state.git_base_by_worktree or {}
+    if rev ~= nil or map[nt_root] == was then
+      map[nt_root] = rev
+      state.git_base_by_worktree = map
+      if state.path and ok_r and renderer.window_exists(state) then
+        pcall(manager.navigate, state, state.path)
+      else
+        state.dirty = true
+      end
+    end
+  end
+end
+
 --- Compare `root`'s buffers (the current buffer's repository if not given) with `rev` (a branch,
 --- tag, commit or any revision git knows); nil or '' goes back to the index.
 ---@param rev string?
@@ -153,6 +222,7 @@ function M.set(rev, root)
     local had = bases[root]
     bases[root] = nil
     apply(root)
+    if had then tell_tree(root, nil, had) end
     if had then vim.notify('Comparing with the index again (unstaged changes).') end
     return true
   end
@@ -166,6 +236,7 @@ function M.set(rev, root)
   end
   bases[root] = rev
   apply(root)
+  tell_tree(root, rev)
   vim.notify(('Comparing with %s: signs, ]c / [c, %s and %s show the changes against it.'):format(rev, util.key_hint '<leader>hp', util.key_hint '<leader>hd'))
   return true
 end
@@ -235,6 +306,55 @@ function M.files()
   gs.diff((here()))
 end
 
+-- What gitsigns shows in the buffer itself: the deleted lines (as virtual lines), changed lines
+-- tinted, and the changed words in them. (Its config, global as gitsigns' own toggles; changing
+-- it redraws every buffer.)
+local VIEW = { show_deleted = 'toggle_deleted', linehl = 'toggle_linehl', word_diff = 'toggle_word_diff' }
+
+--- The views this gitsigns has (show_deleted is deprecated there: one it drops is left out, so the
+--- key can still turn the others off).
+---@return table<string, string>? views, table? config
+local function views()
+  local ok, cfg = pcall(require, 'gitsigns.config')
+  local ok_gs, gs = pcall(require, 'gitsigns')
+  if not ok or not ok_gs or type(cfg) ~= 'table' or type(cfg.config) ~= 'table' then return nil end
+  local out = {}
+  for key, fn in pairs(VIEW) do
+    if (cfg.schema == nil or cfg.schema[key] ~= nil) and type(gs[fn]) == 'function' then out[key] = fn end
+  end
+  if next(out) == nil then return nil end
+  return out, cfg.config
+end
+
+--- Whether the changes are all shown in the buffer (<leader>hv's state).
+---@return boolean
+function M.view_on()
+  local have, config = views()
+  if not have then return false end
+  for key in pairs(have) do
+    if not config[key] then return false end
+  end
+  return true
+end
+
+--- Show the changes in the buffer (deleted lines, changed lines and words), or hide them again:
+--- all three together, on unless all are on already (so one press always ends in the same state).
+---@return boolean on
+function M.toggle_view()
+  local have = views()
+  if not have then
+    vim.notify('gitsigns is not loaded.', vim.log.levels.WARN)
+    return false
+  end
+  local gs = require 'gitsigns'
+  local on = not M.view_on()
+  for _, fn in pairs(have) do
+    gs[fn](on)
+  end
+  vim.notify(on and 'Changes shown in the buffer: deleted lines, changed lines and words.' or 'Changes in the buffer hidden (signs only).')
+  return on
+end
+
 -- Staging computes the hunk against the index; with another base the hunks are against that
 -- revision and `git apply --cached` would put them in the index as they are. Refused until the
 -- base is the index again (reset hunk is fine: it brings back the base's lines). Wrapped in
@@ -279,6 +399,18 @@ if ok_gs and type(actions) == 'table' then
 
   vim.keymap.set('n', '<leader>hB', M.pick, { desc = 'git compare with [B]ase: commit, branch or tag' })
   vim.keymap.set('n', '<leader>hF', M.files, { desc = 'git changed [F]iles against the base' })
+  vim.keymap.set('n', '<leader>hv', M.toggle_view, { desc = 'git [v]iew changes in the buffer: deleted lines, words' })
+
+  local ok_ev, events = pcall(require, 'neo-tree.events')
+  if ok_ev and type(events.subscribe) == 'function' and events.STATE_CREATED then
+    events.subscribe {
+      event = events.STATE_CREATED,
+      id = 'hees-git-base-tree',
+      handler = function(state)
+        if next(bases) ~= nil and type(state) == 'table' then give_tree(state) end
+      end,
+    }
+  end
 
   -- The statusline's git section says what the buffer is compared with.
   local ok_sl, sl = pcall(require, 'mini.statusline')
