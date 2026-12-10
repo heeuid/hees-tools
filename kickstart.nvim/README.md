@@ -204,6 +204,8 @@ kickstart의 gitsigns는 보통 index(아직 stage하지 않은 변경)와 비�
 `w`는 kickstart의 neo-tree에 원래 있는 키이고, 이 설정은 그 키에 필요한
 [nvim-window-picker](https://github.com/s1n7ax/nvim-window-picker)만 설치합니다.
 `h`/`l`은 탐색기 창 안에서만 바뀝니다(neo-tree 기본값의 `l` 미리보기 창 이동은 대신 쓰지 않습니다).
+탐색기 안에서도 `<Space>`는 다른 창과 같은 리더 키입니다: which-key 목록이 뜨고, `<Space>`만 누르거나 천천히 눌러도
+폴더가 접히거나 펼쳐지지 않습니다(neo-tree 기본값의 `<Space>` 폴더 접기/펼치기는 `Enter`, `l`/`h`로).
 
 메뉴는 키보드로도 똑같이 씁니다. `<Space>m` 또는 `Shift+F10`으로 열고, `j`/`k`/방향키로 움직이고, `Enter`/`l`로
 실행하거나 하위 메뉴를 열고, `h`로 한 단계 뒤로, `Esc`로 닫습니다. 마우스를 올리면 하위 메뉴가 열립니다.

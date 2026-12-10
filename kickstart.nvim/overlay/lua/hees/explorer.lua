@@ -5,6 +5,9 @@
 --     row turns pale, and strong again when focus comes back.
 --   * l / → : directory: expand it, or step into it if already expanded; file: open it.
 --     h / ← : collapse the directory, or the parent one from a file (neo-tree's close_node).
+--   * <Space> is the leader key here too: neo-tree's default maps it to toggle_node, so in the
+--     tree which-key's list never showed and a <Space> alone (or a slow <Space> key) folded a
+--     directory. Enter, l / h fold directories.
 -- neo-tree sets its buffer mappings itself (`l` is focus_preview there), so ours are added
 -- each time a tree buffer is entered, after neo-tree is done.
 
@@ -158,6 +161,27 @@ local function map_keys(buf)
   map('<Right>', expand_or_open, 'Explorer: expand directory / open file')
   map('h', collapse, 'Explorer: collapse directory / go to parent')
   map('<Left>', collapse, 'Explorer: collapse directory / go to parent')
+  -- (Only toggle_node: a <Space> given another command in the user's neo-tree setup stays. Read in
+  -- the tree's buffer: `:Neotree show` goes back to the editor before this runs.)
+  local space = vim.api.nvim_buf_call(buf, function() return vim.fn.maparg(' ', 'n', false, true) end)
+  if space.buffer == 1 and space.desc == 'toggle_node' then
+    pcall(vim.keymap.del, 'n', '<Space>', { buffer = buf })
+    -- Out of neo-tree's own list too: its help (`?`) shows the keys from it and maps them there.
+    local manager = package.loaded['neo-tree.sources.manager']
+    if type(manager) == 'table' and type(manager._for_each_state) == 'function' then
+      pcall(manager._for_each_state, nil, function(state)
+        if state.bufnr == buf and type(state.resolved_mappings) == 'table' then
+          for lhs in pairs(state.resolved_mappings) do
+            if vim.keycode(lhs) == ' ' then state.resolved_mappings[lhs] = nil end
+          end
+        end
+      end)
+    end
+    -- which-key read the tree's mappings when the buffer was made: read again, so <Space> shows
+    -- its list here.
+    local wk_buf = package.loaded['which-key.buf']
+    if type(wk_buf) == 'table' and type(wk_buf.clear) == 'function' then pcall(wk_buf.clear, { buf = buf }) end
+  end
 end
 
 local ok, events = pcall(require, 'neo-tree.events')

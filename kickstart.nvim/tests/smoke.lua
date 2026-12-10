@@ -185,6 +185,20 @@ local function run()
     local tbuf = vim.api.nvim_get_current_buf()
     vim.wait(2000, function() return vim.fn.maparg('l', 'n', false, true).desc == 'Explorer: expand directory / open file' end)
     check('explorer: l/h mapped in the tree', vim.fn.maparg('l', 'n', false, true).desc == 'Explorer: expand directory / open file' and vim.fn.maparg('h', 'n', false, true).desc ~= nil)
+    -- (Only which-key's own trigger, or nothing, on <Space> in the tree; and not in neo-tree's help.)
+    local function space_in_tree()
+      local m = vim.fn.maparg(' ', 'n', false, true)
+      return vim.tbl_isempty(m) or (m.desc or ''):find('which-key-trigger', 1, true) ~= nil, m.desc
+    end
+    local space_ok = vim.wait(2000, function() return (space_in_tree()) end, 50)
+    local tstate = require('neo-tree.sources.manager').get_state_for_window()
+    local in_help = false
+    for lhs in pairs(tstate and tstate.resolved_mappings or {}) do
+      if vim.keycode(lhs) == ' ' then in_help = true end
+    end
+    -- (which-key itself loads at VimEnter, after this script: its trigger is not there yet.)
+    check("explorer: <Space> is the leader in the tree too (neo-tree's toggle_node gone)", space_ok, select(2, space_in_tree()))
+    check("explorer: neo-tree's help does not list <Space> any more", tstate ~= nil and not in_help)
     check('explorer: cursor hidden in the tree', vim.o.guicursor:find('n:HeesHiddenCursor', 1, true) ~= nil, vim.o.guicursor)
     local state = require('neo-tree.sources.manager').get_state_for_window()
     local function node() return state.tree:get_node() end
